@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Thermavisiona — Monitoring Lingkungan & Energi</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --navy-header: #1d2f5d;
+      --blue-accent: #1a73e8;
+      --bg-page: #f3f5f9;
+      --card-bg: #ffffff;
+      --text-main: #2c3545;
+      --text-muted: #7a869a;
+      --border-soft: #e6ebf2;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+    body { background-color: var(--bg-page); color: var(--text-main); }
+
+    .navbar {
+      background: linear-gradient(90deg, #162852 0%, #1e4b8f 100%);
+      color: #fff;
+      padding: 12px 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-title { font-size: 20px; font-weight: 700; letter-spacing: 0.3px; }
+    .brand-sub { font-size: 11px; color: #b8d0f5; display: block; margin-top: -2px; }
+
+    .status-badge {
+      display: flex; align-items: center; gap: 8px;
+      background: rgba(255,255,255,0.12);
+      padding: 6px 14px; border-radius: 20px; font-size: 13px;
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #ff5252; }
+    .dot.online { background: #4caf50; box-shadow: 0 0 8px #4caf50; }
+
+    .subnav {
+      background: #fff;
+      padding: 10px 28px;
+      border-bottom: 1px solid var(--border-soft);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .nav-tabs { display: flex; gap: 20px; font-size: 14px; font-weight: 500; color: var(--text-muted); }
+    .nav-tabs span.active {
+      color: var(--blue-accent);
+      background: #eef4fd;
+      padding: 6px 14px;
+      border-radius: 6px;
+    }
+
+    .container { max-width: 1360px; margin: 22px auto; padding: 0 24px; }
+    .page-header { margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px; }
+    .page-header h1 { font-size: 22px; font-weight: 600; color: #1f2937; }
+    .breadcrumb { font-size: 13px; color: var(--text-muted); margin-top: 4px; }
+
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 18px;
+      margin-bottom: 20px;
+    }
+    @media (max-width: 1024px) { .cards-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 600px) { .cards-grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--card-bg);
+      border-radius: 10px;
+      padding: 20px 22px;
+      box-shadow: 0 2px 6px rgba(16, 24, 40, 0.04);
+      border: 1px solid var(--border-soft);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .card-label { font-size: 14px; color: var(--text-muted); font-weight: 500; margin-bottom: 8px; }
+    .card-value { font-size: 32px; font-weight: 700; color: #1e293b; }
+    .card-unit { font-size: 18px; font-weight: 500; color: #475569; margin-left: 2px; }
+    .card-foot { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
+
+    .icon-circle {
+      width: 46px; height: 46px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px;
+    }
+    .bg-red { background: #fde8e8; color: #e02424; }
+    .bg-blue { background: #e1effe; color: #1c64f2; }
+    .bg-amber { background: #fef3c7; color: #d97706; }
+
+    .battery-ring {
+      width: 68px; height: 68px; border-radius: 50%;
+      background: conic-gradient(#3b5bdb var(--pct, 0%), #e5e7eb 0%);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .battery-inner {
+      width: 52px; height: 52px; border-radius: 50%;
+      background: #fff; display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 700; color: #3b5bdb;
+    }
+
+    .panel {
+      background: var(--card-bg);
+      border-radius: 10px;
+      padding: 22px;
+      box-shadow: 0 2px 6px rgba(16, 24, 40, 0.04);
+      border: 1px solid var(--border-soft);
+      margin-bottom: 20px;
+    }
+    .panel-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 16px; flex-wrap: wrap; gap: 10px;
+    }
+    .panel-title { font-size: 17px; font-weight: 600; color: #1f2937; }
+    .chart-wrapper { position: relative; height: 290px; width: 100%; }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+      margin-bottom: 20px;
+    }
+    .charts-grid .panel { margin-bottom: 0; }
+    @media (max-width: 900px) { .charts-grid { grid-template-columns: 1fr; } }
+
+    .btn-csv {
+      background: #1a73e8; color: #fff; border: none; cursor: pointer;
+      padding: 9px 16px; border-radius: 6px; font-size: 13px; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 6px;
+      transition: background 0.2s;
+    }
+    .btn-csv:hover { background: #1557b0; }
+
+    .table-container { overflow-x: auto; max-height: 360px; overflow-y: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; text-align: left; }
+    thead th {
+      background: #f8fafc; color: #475569; font-weight: 600;
+      padding: 12px 14px; border-bottom: 2px solid var(--border-soft);
+      position: sticky; top: 0;
+    }
+    tbody td { padding: 11px 14px; border-bottom: 1px solid var(--border-soft); color: #334155; }
+    tbody tr:hover { background: #f8fafc; }
+    .badge-valid { background: #dcfce7; color: #166534; padding: 3px 8px; border-radius: 12px; font-size: 11.5px; font-weight: 600; }
+    .badge-err { background: #fee2e2; color: #991b1b; padding: 3px 8px; border-radius: 12px; font-size: 11.5px; font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <header class="navbar">
+    <div class="brand">
+      <svg width="34" height="34" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 24L84 8L86 18L24 31L24 36L48 36L45 45L12 45V24Z" fill="#7CC4FA" stroke="#E0F2FE" stroke-width="2"/>
+        <path d="M48 48C48 33 58 25 74 22L88 19L90 29L74 32C62 34 58 40 58 51V78L48 71V48Z" fill="#7CC4FA" stroke="#E0F2FE" stroke-width="2"/>
+        <path d="M63 52C63 43 68 38 78 36L92 33L94 43L79 46C74 47 72 49 72 54V88L63 82V52Z" fill="#7CC4FA" stroke="#E0F2FE" stroke-width="2"/>
+      </svg>
+      <div>
+        <span class="brand-title">Thermavisiona</span>
+        <span class="brand-sub">Kendali Ruangan Cerdas & Monitoring Energi</span>
+      </div>
+    </div>
+    <div class="status-badge">
+      <span class="dot" id="connDot"></span>
+      <span id="connText">Menghubungkan ke Broker...</span>
+    </div>
+  </header>
+
+  <div class="subnav">
+    <div class="nav-tabs">
+      <span class="active">Dashboard Monitoring</span>
+      <span>Node Sensor (ESP32-C6)</span>
+    </div>
+    <div style="font-size: 12.5px; color: #64748b;">
+      Broker: <strong>broker.emqx.io (WSS)</strong> | Topik: <code>polines/thermavisiona/sensor/iklim</code>
+    </div>
+  </div>
+
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <h1>Monitoring Iklim Mikro & Status Perangkat</h1>
+        <div class="breadcrumb">Thermavisiona &rarr; Politeknik Negeri Semarang &rarr; <u>Unit Sensor Ruangan</u></div>
+      </div>
+      <div style="font-size: 13px; color: #64748b;" id="lastUpdate">Menunggu data dari ESP32-C6...</div>
+    </div>
+
+    <section class="cards-grid">
+      <div class="card">
+        <div>
+          <div class="card-label">Suhu Ruangan</div>
+          <div><span class="card-value" id="valSuhu">--</span><span class="card-unit">°C</span></div>
+          <div class="card-foot">Sensor BME280</div>
+        </div>
+        <div class="icon-circle bg-red">🌡️</div>
+      </div>
+
+      <div class="card">
+        <div>
+          <div class="card-label">Kelembaban Udara</div>
+          <div><span class="card-value" id="valLembap">--</span><span class="card-unit">%RH</span></div>
+          <div class="card-foot">Sensor BME280</div>
+        </div>
+        <div class="icon-circle bg-blue">💧</div>
+      </div>
+
+      <div class="card">
+        <div>
+          <div class="card-label">Tekanan Udara</div>
+          <div><span class="card-value" id="valTekanan">--</span><span class="card-unit">hPa</span></div>
+          <div class="card-foot">Barometrik Lokal</div>
+        </div>
+        <div class="icon-circle bg-amber">🧭</div>
+      </div>
+
+      <div class="card">
+        <div>
+          <div class="card-label">Daya Baterai Li-Po</div>
+          <div><span class="card-value" id="valBattVolt">--</span><span class="card-unit">V</span></div>
+          <div class="card-foot">Rentang 3.4V - 4.1V</div>
+        </div>
+        <div class="battery-ring" id="battRing" style="--pct: 0%;">
+          <div class="battery-inner" id="valBattPct">0%</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="charts-grid">
+      <section class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Grafik Tren Suhu (°C)</div>
+          <div style="font-size: 12px; color: #64748b;">25 sampel terakhir</div>
+        </div>
+        <div class="chart-wrapper">
+          <canvas id="tempChart"></canvas>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Grafik Tren Kelembaban (%RH)</div>
+          <div style="font-size: 12px; color: #64748b;">25 sampel terakhir</div>
+        </div>
+        <div class="chart-wrapper">
+          <canvas id="humChart"></canvas>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <div class="panel-title">Riwayat Data Sensor (Sesi Aktif)</div>
+          <div style="font-size: 12.5px; color: #64748b; margin-top: 2px;">Data langsung diterima dari broker MQTT secara realtime</div>
+        </div>
+        <button onclick="exportCsv()" class="btn-csv">⬇ Download CSV</button>
+      </div>
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Waktu (WIB)</th>
+              <th>ID Perangkat</th>
+              <th>Siklus</th>
+              <th>Suhu (°C)</th>
+              <th>Kelembaban (%RH)</th>
+              <th>Tekanan (hPa)</th>
+              <th>Baterai</th>
+              <th>LED RGB</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody">
+            <tr><td colspan="9" style="text-align:center; color:#94a3b8; padding:24px;">Menunggu data dari broker MQTT...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const MQTT_WSS_URL = 'wss://broker.emqx.io:8084/mqtt';
+    const MQTT_TOPIC   = 'polines/thermavisiona/sensor/iklim';
+    const sessionLogs  = [];
+
+    function getFormattedTime() {
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+    }
+
+    function createSingleChart(canvasId, label, color, bgColor, minVal, maxVal, unitText) {
+      const ctx = document.getElementById(canvasId).getContext('2d');
+      return new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: [],
+          datasets: [{
+            label: label,
+            data: [],
+            borderColor: color,
+            backgroundColor: bgColor,
+            borderWidth: 2.5,
+            pointRadius: 2,
+            pointHoverRadius: 5,
+            tension: 0.35,
+            fill: true
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { display: false }, ticks: { maxTicksLimit: 6 } },
+            y: { suggestedMin: minVal, suggestedMax: maxVal, title: { display: true, text: unitText }, grid: { color: '#f1f5f9' } }
+          }
+        }
+      });
+    }
+
+    const tempChart = createSingleChart('tempChart', 'Suhu (°C)', '#3b5bdb', 'rgba(59, 91, 219, 0.12)', 20, 35, 'Suhu (°C)');
+    const humChart  = createSingleChart('humChart', 'Kelembaban (%RH)', '#0ca678', 'rgba(12, 166, 120, 0.12)', 30, 90, 'Kelembaban (%RH)');
+
+    function updateCards(d) {
+      document.getElementById('valSuhu').textContent = d.suhu.toFixed(2);
+      document.getElementById('valLembap').textContent = d.lembap.toFixed(2);
+      document.getElementById('valTekanan').textContent = d.tekanan.toFixed(1);
+      document.getElementById('valBattVolt').textContent = d.baterai.toFixed(2);
+
+      const pct = Math.min(100, Math.max(0, d.baterai_pct));
+      document.getElementById('valBattPct').textContent = `${pct.toFixed(0)}%`;
+      document.getElementById('battRing').style.setProperty('--pct', `${pct}%`);
+      document.getElementById('lastUpdate').textContent = `Pembaruan terakhir: ${d.waktu} WIB`;
+    }
+
+    function pushChart(d) {
+      const shortTime = d.waktu.split(' ')[1] || d.waktu;
+      [{ chart: tempChart, val: d.suhu }, { chart: humChart, val: d.lembap }].forEach(({ chart, val }) => {
+        chart.data.labels.push(shortTime);
+        chart.data.datasets[0].data.push(val);
+        if (chart.data.labels.length > 25) {
+          chart.data.labels.shift();
+          chart.data.datasets[0].data.shift();
+        }
+        chart.update('none');
+      });
+    }
+
+    function prependTableRow(d) {
+      const tbody = document.getElementById('historyBody');
+      if (tbody.rows.length === 1 && tbody.rows[0].cells.length === 1) tbody.innerHTML = '';
+      const tr = document.createElement('tr');
+      const statusHtml = d.valid === 1
+        ? '<span class="badge-valid">Valid</span>'
+        : '<span class="badge-err">Sensor Error</span>';
+
+      tr.innerHTML = `
+        <td><strong>${d.waktu}</strong></td>
+        <td><code>${d.id}</code></td>
+        <td>#${d.siklus}</td>
+        <td>${d.suhu.toFixed(2)} °C</td>
+        <td>${d.lembap.toFixed(2)} %</td>
+        <td>${d.tekanan.toFixed(2)} hPa</td>
+        <td>${d.baterai.toFixed(3)} V (${d.baterai_pct.toFixed(1)}%)</td>
+        <td>${d.rgb}</td>
+        <td>${statusHtml}</td>
+      `;
+      tbody.insertBefore(tr, tbody.firstChild);
+      if (tbody.rows.length > 50) tbody.deleteRow(tbody.rows.length - 1);
+    }
+
+    function exportCsv() {
+      if (sessionLogs.length === 0) {
+        alert('Belum ada data yang terekam pada sesi ini.');
+        return;
+      }
+      const header = 'sep=,\nwaktu,id_perangkat,siklus,valid,tombol,suhu_c,kelembaban_rh,tekanan_hpa,tegangan_v,baterai_pct,rgb\n';
+      const rows = sessionLogs.map(r =>
+        `${r.waktu},${r.id},${r.siklus},${r.valid},${r.tombol},${r.suhu},${r.lembap},${r.tekanan},${r.baterai},${r.baterai_pct},${r.rgb}`
+      ).join('\n');
+      const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'data_thermavisiona_web.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // Koneksi langsung ke Broker EMQX via Secure WebSocket (WSS)
+    const client = mqtt.connect(MQTT_WSS_URL, {
+      clientId: 'Thermavisiona-Web-' + Math.random().toString(16).substring(2, 8),
+      clean: true,
+      reconnectPeriod: 3000
+    });
+
+    client.on('connect', () => {
+      document.getElementById('connDot').classList.add('online');
+      document.getElementById('connText').textContent = 'Terhubung ke Broker (Realtime)';
+      client.subscribe(MQTT_TOPIC);
+    });
+
+    client.on('reconnect', () => {
+      document.getElementById('connDot').classList.remove('online');
+      document.getElementById('connText').textContent = 'Menyambungkan ulang...';
+    });
+
+    client.on('message', (topic, message) => {
+      try {
+        const raw = JSON.parse(message.toString());
+        const record = {
+          waktu: getFormattedTime(),
+          id: raw.id || '-',
+          siklus: raw.siklus ?? 0,
+          valid: raw.valid ?? 1,
+          tombol: raw.tombol ?? 0,
+          suhu: Number(raw.suhu ?? 0),
+          lembap: Number(raw.lembap ?? 0),
+          tekanan: Number(raw.tekanan ?? 0),
+          baterai: Number(raw.baterai ?? 0),
+          baterai_pct: Number(raw.baterai_pct ?? 0),
+          rgb: raw.rgb || 'Mati'
+        };
+        sessionLogs.push(record);
+        updateCards(record);
+        pushChart(record);
+        prependTableRow(record);
+      } catch (e) {
+        console.error('JSON tidak valid:', message.toString());
+      }
+    });
+  </script>
+</body>
+</html>
