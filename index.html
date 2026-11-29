@@ -132,13 +132,23 @@
     .charts-grid .panel { margin-bottom: 0; }
     @media (max-width: 900px) { .charts-grid { grid-template-columns: 1fr; } }
 
-    .btn-csv {
-      background: #1a73e8; color: #fff; border: none; cursor: pointer;
+    .btn-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn-csv, .btn-reset {
+      color: #fff; border: none; cursor: pointer;
       padding: 9px 16px; border-radius: 6px; font-size: 13px; font-weight: 600;
       display: inline-flex; align-items: center; gap: 6px;
       transition: background 0.2s;
     }
+    .btn-csv { background: #1a73e8; }
     .btn-csv:hover { background: #1557b0; }
+    .btn-reset { background: #e02424; }
+    .btn-reset:hover { background: #b91c1c; }
 
     .table-container { overflow-x: auto; max-height: 360px; overflow-y: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 13.5px; text-align: left; }
@@ -223,7 +233,7 @@
         <div>
           <div class="card-label">Daya Baterai Li-Po</div>
           <div><span class="card-value" id="valBattVolt">--</span><span class="card-unit">V</span></div>
-          <div class="card-foot">Rentang 3.4V - 4.1V</div>
+          <div class="card-foot">Rentang 3.4V - 4.2V</div>
         </div>
         <div class="battery-ring" id="battRing" style="--pct: 0%;">
           <div class="battery-inner" id="valBattPct">0%</div>
@@ -259,7 +269,10 @@
           <div class="panel-title">Riwayat Data Sensor (Sesi Aktif)</div>
           <div style="font-size: 12.5px; color: #64748b; margin-top: 2px;">Data langsung diterima dari broker MQTT secara realtime</div>
         </div>
-        <button onclick="exportCsv()" class="btn-csv">⬇ Download CSV</button>
+        <div class="btn-group">
+          <button onclick="resetData()" class="btn-reset">↺ Reset Data</button>
+          <button onclick="exportCsv()" class="btn-csv">⬇ Download CSV</button>
+        </div>
       </div>
       <div class="table-container">
         <table>
@@ -375,6 +388,35 @@
       `;
       tbody.insertBefore(tr, tbody.firstChild);
       if (tbody.rows.length > 50) tbody.deleteRow(tbody.rows.length - 1);
+    }
+
+    function resetData() {
+      if (sessionLogs.length === 0 && tempChart.data.labels.length === 0) {
+        alert('Tidak ada data yang perlu direset.');
+        return;
+      }
+      if (!confirm('Hapus semua data riwayat, grafik, dan nilai sensor pada sesi ini?')) {
+        return;
+      }
+
+      sessionLogs.length = 0;
+
+      document.getElementById('historyBody').innerHTML =
+        '<tr><td colspan="9" style="text-align:center; color:#94a3b8; padding:24px;">Data telah direset. Menunggu data dari broker MQTT...</td></tr>';
+
+      [tempChart, humChart].forEach(chart => {
+        chart.data.labels = [];
+        chart.data.datasets[0].data = [];
+        chart.update();
+      });
+
+      document.getElementById('valSuhu').textContent = '--';
+      document.getElementById('valLembap').textContent = '--';
+      document.getElementById('valTekanan').textContent = '--';
+      document.getElementById('valBattVolt').textContent = '--';
+      document.getElementById('valBattPct').textContent = '0%';
+      document.getElementById('battRing').style.setProperty('--pct', '0%');
+      document.getElementById('lastUpdate').textContent = 'Data telah direset. Menunggu data dari ESP32-C6...';
     }
 
     function exportCsv() {
